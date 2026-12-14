@@ -15,7 +15,7 @@ from reportlab.platypus import (
 )
 
 # --- Load markdown content ---
-with open("README.md", "r", encoding="utf-8") as f:
+with open("full_content.md", "r", encoding="utf-8") as f:
     md_text = f.read()
 
 html = markdown2.markdown(md_text)
