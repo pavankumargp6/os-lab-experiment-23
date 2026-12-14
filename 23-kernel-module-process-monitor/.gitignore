@@ -1,0 +1,9 @@
+*.o
+*.ko
+*.mod.c
+*.mod.o
+Module.symvers
+modules.order
+*.cmd
+.experiment_output.txt
+*.swp
