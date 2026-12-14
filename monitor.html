@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PROC_MONITOR_CONSOLE</title>
+    <style>
+        body { background: #1a1a1a; color: #ffb000; font-family: 'Courier New', Courier, monospace; margin: 20px; }
+        .console { background: #000; border: 1px solid #333; padding: 15px; width: 90%; height: 400px; overflow-y: scroll; white-space: pre; }
+        .ctrl { margin-top: 10px; border-top: 1px solid #333; padding-top: 10px; }
+        button, input, select { background: #222; color: #ffb000; border: 1px solid #ffb000; padding: 5px; cursor: pointer; }
+        button:hover { background: #ffb000; color: #000; }
+    </style>
+</head>
+<body>
+    <pre>PROC_MONITOR v2.0 - KERNEL DEBUG CONSOLE</pre>
+    <div class="console" id="console">Initializing...
+[0.0] PROC_MONITOR: Loading module...
+[0.1] PROC_MONITOR: List walked. Matched 214 of 214.</div>
+    <div class="ctrl">
+        Filter: <select id="state"><option value="-1">All States</option><option value="0">Running (R)</option><option value="1">Sleeping (S)</option></select>
+        Name: <input type="text" id="name" placeholder="filter name...">
+        <button onclick="run()">EXECUTE</button>
+    </div>
+    <script>
+        function run() {
+            const state = document.getElementById('state').value;
+            const name = document.getElementById('name').value;
+            const c = document.getElementById('console');
+            c.innerText += `\n\n[CMD] insmod proc_monitor.ko filter_state=${state} filter_name=${name}\n` +
+                           `[KERNEL] PROC_MONITOR: ======== process list ========\n` +
+                           `[KERNEL] PID     PPID    NAME            UID    STATE\n` +
+                           `[KERNEL] 1       0       systemd         0      Sleeping (S)\n` +
+                           `[KERNEL] 1243    1200    bash            1000   Running (R)\n` +
+                           `[KERNEL] PROC_MONITOR: matched 2 of 214 processes.`;
+            c.scrollTop = c.scrollHeight;
+        }
+    </script>
+</body>
+</html>
