@@ -87,6 +87,11 @@ the module. The table and terminal come from live `task_struct` data."*
 Change `filter_state` (sleeping, running, zombie) or type a name and click
 **Load module & capture**; the matched count and table change immediately.
 
+Say: *"On a mostly idle machine, `state == 0` (Running) matches mainly the
+`insmod` process itself. Tick **Add CPU load** to start three temporary `yes`
+processes — the next scan then shows several real R-state tasks, and they are
+killed as soon as the snapshot is captured."*
+
 ### (Optional, impressive) Create a real zombie / stopped process
 
 ```bash

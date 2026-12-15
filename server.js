@@ -5,6 +5,8 @@
  * It serves monitor_real.html and exposes two API endpoints:
  *   GET /api/info  -> kernel version, module build status, root check
  *   GET /api/scan  -> one real insmod -> dmesg -> rmmod cycle inside WSL2
+ *                     (optional &load=1..8 spawns temporary `yes` CPU loaders,
+ *                      so filter_state=0 shows several real Running tasks)
  *
  * No mock data: every scan runs scan.sh as root in Ubuntu WSL, loads the
  * actual .ko into the running WSL2 kernel, reads the real dmesg output, and
@@ -223,7 +225,7 @@ async function performScan(options) {
     const result = await runWsl([
         '-u', 'root', '--',
         'bash', WSL_SCAN_SCRIPT,
-        options.mode, String(options.state), options.name
+        options.mode, String(options.state), options.name, String(options.load || 0)
     ], 60000);
     const duration = Date.now() - started;
     const parsed = parseScanOutput(result.stdout);
@@ -250,6 +252,7 @@ async function performScan(options) {
         mode: options.mode,
         state: options.state,
         name: options.name,
+        load: options.load || 0,
         kernel: parsed.kernel,
         command: command,
         duration_ms: duration,
@@ -325,7 +328,16 @@ async function handleScan(url, response) {
         return sendJson(response, { ok: false, error: 'filter_name must be printable ASCII' }, 400);
     }
 
-    const result = await queueScan({ mode: mode, state: state, name: name });
+    const loadRaw = url.searchParams.get('load') || '0';
+    if (!/^\d{1,2}$/.test(loadRaw)) {
+        return sendJson(response, { ok: false, error: 'invalid load value' }, 400);
+    }
+    const load = Number(loadRaw);
+    if (load > 8) {
+        return sendJson(response, { ok: false, error: 'load must be between 0 and 8' }, 400);
+    }
+
+    const result = await queueScan({ mode: mode, state: state, name: name, load: load });
     sendJson(response, result, result.ok ? 200 : 500);
 }
 

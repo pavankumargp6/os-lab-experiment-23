@@ -103,6 +103,9 @@ Or just double-click `start_frontend.bat`.
 * Controls: `filter_state`, `filter_name`, basic module, auto-refresh.
 * No mock data: the terminal shows the real `dmesg` lines and the table is
   built from the real `task_struct` walk.
+* On an idle system, `filter_state=0` normally matches only `insmod` itself.
+  Tick **Add CPU load** to spawn three temporary `yes` processes, so the table
+  shows several genuine Running (R) tasks; they are killed after the scan.
 * Stop the backend by closing its window or running `stop_frontend.bat`.
 
 ## 4. Viva Questions

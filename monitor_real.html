@@ -360,6 +360,10 @@
                     <option value="4">Stopped / Traced (T) [4]</option>
                     <option value="32">Zombie / Defunct (Z) [32]</option>
                 </select>
+                <div style="font-size: 10px; color: var(--text-dim); margin-top: 6px; line-height: 1.5;">
+                    Idle system? Running (R) may show only <code>insmod</code>.
+                    Tick <strong>Add CPU load</strong> below to create real R tasks.
+                </div>
             </div>
 
             <div class="control-group">
@@ -370,6 +374,11 @@
             <label class="check-row" for="autoRefresh">
                 <input type="checkbox" id="autoRefresh" onchange="toggleAuto()">
                 <span>Auto refresh every 5&nbsp;s</span>
+            </label>
+
+            <label class="check-row" for="cpuLoad">
+                <input type="checkbox" id="cpuLoad">
+                <span>Add CPU load (Running demo)</span>
             </label>
 
             <button class="btn" id="runBtn" onclick="runScan('filter')">Load module &amp; capture</button>
@@ -531,21 +540,27 @@
             const stream = document.getElementById('streamState');
             const state = document.getElementById('filterState').value;
             const name = document.getElementById('filterName').value.trim();
+            const load = document.getElementById('cpuLoad').checked ? 3 : 0;
 
             runBtn.disabled = true;
             stream.textContent = 'LOADING MODULE…';
             stream.style.color = 'var(--accent-amber)';
 
-            const params = new URLSearchParams({ mode: mode, state: state, name: name });
+            const params = new URLSearchParams({ mode: mode, state: state, name: name, load: String(load) });
             try {
                 const response = await fetch('/api/scan?' + params.toString());
                 const data = await response.json();
                 if (!data.ok) throw new Error(data.error || 'scan failed');
 
                 renderScan(data);
-                document.getElementById('lastScan').textContent =
+                let scanInfo =
                     data.command + '  •  ' + data.duration_ms + ' ms  •  kernel ' + data.kernel +
                     '  •  unloaded after capture: ' + (data.unloaded === '0' ? 'yes' : 'NO');
+                if (data.load) scanInfo += '  •  CPU load: ' + data.load + ' × yes (stopped)';
+                if (mode === 'filter' && Number(data.state) === 0 && data.matched <= 1 && !data.load) {
+                    scanInfo += '  •  TIP: tick "Add CPU load" to see several Running tasks.';
+                }
+                document.getElementById('lastScan').textContent = scanInfo;
                 stream.textContent = 'REAL KERNEL OUTPUT';
                 stream.style.color = 'var(--accent-green)';
                 setStatus(true, 'KERNEL: ' + data.kernel);
@@ -568,6 +583,10 @@
         function renderScan(data) {
             const term = document.getElementById('terminalLog');
             term.innerHTML = '';
+            if (data.load) {
+                appendLog('<span class="log-dim"># spawned ' + data.load +
+                    ' × yes so the kernel has real TASK_RUNNING processes to find</span>\n');
+            }
             appendLog('<span class="log-cmd">$ sudo ' + escapeHtml(data.command) + '</span>\n');
 
             const lines = Array.isArray(data.log) ? data.log : [];
