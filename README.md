@@ -5,9 +5,40 @@
 
 ## 1. Requirement / Environment
 
-* Ubuntu 22.04 (or any modern Debian/Ubuntu) inside a **VirtualBox VM** — kernel modules cannot be compiled or loaded on Windows itself.
+* Ubuntu 22.04+ — bare-metal, VirtualBox VM, or WSL2 (with matching kernel headers/source). Kernel modules cannot be compiled or loaded on Windows itself.
 * Root privileges (`sudo`).
 * Kernel headers matching the running kernel: `sudo apt update && sudo apt install -y build-essential linux-headers-$(uname -r)`
+
+### WSL2 on Windows (no VM needed)
+WSL2 runs a real Linux kernel, so real kernel modules can be built and loaded there. Microsoft's WSL2 kernel does not provide matching `linux-headers-*` packages, so build the matching kernel source once (example for WSL2 kernel `6.6.87.2-microsoft-standard-WSL2`):
+
+```bash
+# inside `wsl -d Ubuntu`
+sudo apt update
+sudo apt install -y build-essential flex bison libssl-dev libelf-dev bc \
+                    dwarves cpio zstd git kmod rsync gcc-13
+
+git clone --depth 1 -b linux-msft-wsl-6.6.87.2 \
+    https://github.com/microsoft/WSL2-Linux-Kernel.git ~/wsl-kernel
+cd ~/wsl-kernel
+zcat /proc/config.gz > .config
+make olddefconfig
+# gcc-13: GCC 15 defaults to C23, which breaks the Linux 6.6 realmode build
+# LOCALVERSION=: stops the build appending '+' so vermagic matches `uname -r`
+# This first build can take 20-40 minutes and also creates Module.symvers.
+make CC=gcc-13 HOSTCC=gcc-13 LOCALVERSION= -j$(nproc) vmlinux modules
+sudo ln -sfn ~/wsl-kernel /lib/modules/$(uname -r)/build
+```
+
+Then build and load the modules normally from the repository folder:
+```bash
+cd ~/os-lab-experiment-23   # or your project folder
+make clean && make
+sudo insmod proc_monitor_basic.ko
+sudo dmesg | grep PROC_MONITOR | tail -n 20
+sudo rmmod proc_monitor_basic
+```
+(Adjust the tag/branch `linux-msft-wsl-6.6.87.2` if your `uname -r` differs.)
 
 ## 2. Theory
 
@@ -16,7 +47,8 @@ Every process/thread in Linux is represented by a `struct task_struct` (defined 
 
 Key APIs:
 * `for_each_process(t)`: Walks `init_task.tasks` (all threads in system).
-* `tasklist_lock`: Must be held while walking the list.
+* `rcu_read_lock()` / `rcu_read_unlock()`: Protect the RCU walk of the task list. On modern kernels `tasklist_lock` is not exported to loadable modules, so the traversal runs inside an RCU read-side critical section (no sleeping allowed).
+* `task_ppid_nr(t)`: RCU-safe parent PID lookup.
 * `get_task_comm(buf, t)`: Safely copies task name.
 
 ### 2.2 Process States (Bitmask)
@@ -53,7 +85,7 @@ sudo rmmod proc_monitor
 
 ## 4. Viva Questions
 1. **What is `task_struct`?** The process descriptor — holds all info for one process.
-2. **Why `tasklist_lock`?** Prevents list corruption during concurrent process creation/exit.
+2. **Why `rcu_read_lock()` instead of `tasklist_lock`?** Modern kernels do not export `tasklist_lock` to modules; the task list is RCU-protected, so `rcu_read_lock()` keeps each `task_struct` alive during the `for_each_process()` walk.
 3. **What is zombie process?** Exited but parent hasn't reaped it via `wait()`.
 4. **Why bitmask for state?** Allows representing multiple conditions (e.g. traced+stopped).
 5. **How to fix "Invalid module format"?** Build against the exact kernel version currently running.

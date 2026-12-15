@@ -21,7 +21,7 @@ confirm the headers match `uname -r`."*
 Point at these 4 lines only:
 
 - `for_each_process(task)` — walks `init_task.tasks` (every process)
-- `read_lock(&tasklist_lock)` — protects the list while processes come/go
+- `rcu_read_lock()` — keeps each task alive while the RCU-protected list is walked (`tasklist_lock` is not exported to modules on modern kernels)
 - `get_task_comm(comm, task)` + `task->pid` — name & PID from `task_struct`
 - `pr_info("PROC_MONITOR: ...")` — kernel logging → `dmesg`
 
@@ -100,8 +100,8 @@ make clean
 
 Closing lines for examiner:
 
-- *"Walking the list needs `tasklist_lock` — without it, a process exiting
-  mid-walk would crash the kernel."*
+- *"Walking the list uses `rcu_read_lock()` — `tasklist_lock` is not exported
+  to modules on modern kernels, and RCU keeps each task alive mid-walk."*
 - *"Output goes to the ring buffer (`dmesg`), not stdout — kernel has no
   user-space I/O."*
 - *"Risk: a NULL deref here panics the whole machine, unlike a user program."*

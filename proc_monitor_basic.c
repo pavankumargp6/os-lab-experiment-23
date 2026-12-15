@@ -9,8 +9,8 @@
  *
  * Concepts demonstrated:
  *   - task_struct          (the kernel's process descriptor)
- *   - for_each_process()   (traversing init_task.tasks)
- *   - tasklist_lock        (protects the global task list)
+ *   - for_each_process()   (traversing init_task.tasks under RCU)
+ *   - RCU read-side lock   (tasklist_lock is not exported to modules)
  *   - process states       (TASK_RUNNING / SLEEPING / ...)
  *   - kernel logging       (printk / pr_info -> dmesg, /var/log/kern.log)
  *
@@ -25,6 +25,7 @@
 #include <linux/kernel.h>     /* pr_info(), printk()                  */
 #include <linux/sched.h>      /* task_struct, for_each_process, state */
 #include <linux/sched/signal.h>
+#include <linux/rcupdate.h>   /* rcu_read_lock / rcu_read_unlock        */
 #include <linux/cred.h>       /* task_uid()                           */
 #include <linux/pid.h>        /* task_pid_vnr()                       */
 #include <linux/version.h>
@@ -69,13 +70,14 @@ static int __init proc_monitor_init(void)
 
     /*
      * for_each_process() walks init_task.tasks, the circular list
-     * linking every thread in the system through task_struct->tasks.
-     * The caller MUST hold &tasklist_lock while traversing it.
+     * linking every process through task_struct->tasks.  tasklist_lock
+     * is NOT exported to modules on modern kernels, so traverse under
+     * RCU (the task list is RCU-protected); sleeping is forbidden here.
      */
-    read_lock(&tasklist_lock);
+    rcu_read_lock();
     for_each_process(task) {
         long state = TASK_STATE(task);
-        pid_t ppid = task->real_parent ? task_pid_vnr(task->real_parent) : 0;
+        pid_t ppid = task_ppid_nr(task);    /* RCU-safe parent PID */
 
         get_task_comm(comm, task);          /* safe copy of task->comm */
         total++;
@@ -89,7 +91,7 @@ static int __init proc_monitor_init(void)
                 state_to_string(state),
                 state);                                      /* raw state */
     }
-    read_unlock(&tasklist_lock);
+    rcu_read_unlock();
 
     pr_info("PROC_MONITOR: total processes found: %d\n", total);
     pr_info("PROC_MONITOR: ============ end of list ============\n");

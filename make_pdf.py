@@ -275,7 +275,7 @@ story.append(Spacer(1, 4))
 
 viva_qs = [
     ("Q1", "What is task_struct and why is it called the process descriptor?"),
-    ("Q2", "Why must tasklist_lock be held while walking the task list?"),
+    ("Q2", "Why is rcu_read_lock() needed while walking the task list (instead of tasklist_lock)?"),
     ("Q3", "Why is process state stored as a bitmask?"),
     ("Q4", "Why does TASK_RUNNING have value 0?"),
     ("Q5", "What is a zombie process?"),

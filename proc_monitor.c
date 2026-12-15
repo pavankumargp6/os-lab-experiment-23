@@ -51,6 +51,7 @@
 #include <linux/kernel.h>
 #include <linux/sched.h>
 #include <linux/sched/signal.h>
+#include <linux/rcupdate.h>
 #include <linux/cred.h>
 #include <linux/pid.h>
 #include <linux/version.h>
@@ -124,10 +125,10 @@ static int __init proc_monitor_init(void)
     pr_info("PROC_MONITOR: %-7s %-7s %-15s %-6s %-4s %s\n",
             "PID", "PPID", "NAME", "UID", "PRIO", "STATE");
 
-    read_lock(&tasklist_lock);               /* protect init_task.tasks */
+    rcu_read_lock();                          /* protect init_task.tasks */
     for_each_process(task) {
         long state = TASK_STATE(task);
-        pid_t ppid = task->real_parent ? task_pid_vnr(task->real_parent) : 0;
+        pid_t ppid = task_ppid_nr(task);      /* RCU-safe parent PID */
 
         get_task_comm(comm, task);
         total++;
@@ -149,7 +150,7 @@ static int __init proc_monitor_init(void)
                 from_kuid(&init_user_ns, task_uid(task)),
                 task->prio, state_to_string(state), state);
     }
-    read_unlock(&tasklist_lock);
+    rcu_read_unlock();
 
     pr_info("PROC_MONITOR: matched %d of %d processes\n", matched, total);
     pr_info("PROC_MONITOR: summary -> Running(R)=%d Sleeping(S)=%d DiskSleep(D)=%d "

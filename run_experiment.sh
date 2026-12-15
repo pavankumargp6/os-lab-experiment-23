@@ -31,8 +31,20 @@ run_case() {
     $SUDO rmmod proc_monitor 2>/dev/null
     $SUDO insmod proc_monitor.ko "$@" || { echo "insmod failed"; return; }
     sleep 1
-    # Show only the block produced by this load (last PROC_MONITOR section)
-    $SUDO dmesg | grep PROC_MONITOR | tail -n 60
+    # Show only the block produced by this load (last complete PROC_MONITOR
+    # section), limited to the first few rows plus the summary so the demo
+    # stays readable even when no filter is used.
+    $SUDO dmesg | awk '
+        /PROC_MONITOR: ======== process list/ { show = 1; block = "" }
+        show { block = block $0 ORS }
+        /PROC_MONITOR: ======== end of list/ { show = 0; last = block }
+        END { printf "%s", last }
+    ' | awk '
+        /PROC_MONITOR: ======== process list/ { print; shown = 0; next }
+        /PROC_MONITOR: PID/ { print; next }
+        /PROC_MONITOR: matched/ || /PROC_MONITOR: summary ->/ || /PROC_MONITOR: ======== end of list/ { print; next }
+        shown < 10 { print; shown++ }
+    '
     $SUDO rmmod proc_monitor 2>/dev/null
 }
 

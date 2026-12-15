@@ -53,7 +53,7 @@ Internally the kernel stores this as a bitmask.
 ### C. Walking the process list (for_each_process)
 All `task_struct` objects are linked together in one big circular list headed by `init_task` (PID 0). The kernel gives us a macro:
 `for_each_process(task)`
-It visits every process one by one. You must hold a lock (`tasklist_lock`) so the list doesn’t change under your feet.
+It visits every process one by one. On modern kernels the task list is RCU-protected (the older `tasklist_lock` is not exported to loadable modules), so the module wraps the walk in `rcu_read_lock()` / `rcu_read_unlock()` so a process cannot be freed mid-walk.
 
 ### D. Kernel logging → dmesg
 A kernel module has no `printf` to a terminal. It uses `pr_info()` / `printk()`, which writes to the kernel ring buffer. You read it from user space with `dmesg`.
@@ -84,12 +84,11 @@ sudo insmod proc_monitor.ko filter_name=systemd     # only names containing "sys
 | filter_state=32 (Zombie) | Usually zero on a healthy system; only appears if a child exited but parent hasn’t wait()ed |
 | filter_name=systemd | Only processes whose name contains “systemd” |
 
-## 7. Practical Constraint: You Need a Linux VM
-Kernel modules cannot be compiled or loaded on Windows.
-
-You need:
-* An Ubuntu VM (VirtualBox is standard for labs), or
+## 7. Practical Constraint: You Need a Linux Kernel
+Kernel modules cannot be compiled or loaded natively on Windows. You need one of:
+* An Ubuntu VM (VirtualBox/VMware) — the standard lab setup
 * A real Linux machine
+* WSL2 on Windows — it runs a real Linux kernel; if matching headers are not packaged, build the kernel source once (see the README)
 
 Install headers once:
 `sudo apt install linux-headers-$(uname -r) build-essential`
@@ -104,7 +103,7 @@ Then:
 | Question | Short Answer |
 |---|---|
 | What is task_struct? | The kernel’s process descriptor — holds PID, name, state, parent, credentials, etc. |
-| Why tasklist_lock? | Protects the global process list from changing while you walk it. |
+| Why `rcu_read_lock()` instead of `tasklist_lock`? | `tasklist_lock` is not exported to modules on modern kernels; RCU keeps each `task_struct` alive during the `for_each_process()` walk. |
 | Why is state a bitmask? | Multiple flags can be set at once; bitwise AND lets one filter match combinations. |
 | Where does pr_info go? | Kernel ring buffer — read with dmesg. |
 | What’s the risk of kernel code? | A bug panics the whole machine, not just your program. |
