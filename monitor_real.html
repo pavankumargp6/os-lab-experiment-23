@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PROC_MONITOR // Live Kernel Module Console</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,600;0,800;1,400&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-deep: #0a0c10;
+            --bg-panel: #12161f;
+            --bg-input: #1a202c;
+            --border: #2d3748;
+            --accent-amber: #f6ad55;
+            --accent-green: #68d391;
+            --accent-cyan: #4fd1c5;
+            --accent-red: #fc8181;
+            --text-main: #e2e8f0;
+            --text-dim: #a0aec0;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: var(--bg-deep);
+            color: var(--text-main);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            padding: 24px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--border);
+            padding-bottom: 16px;
+            margin-bottom: 24px;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .badge {
+            background: rgba(246, 173, 85, 0.15);
+            color: var(--accent-amber);
+            border: 1px solid var(--accent-amber);
+            padding: 2px 8px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1px;
+        }
+
+        h1 {
+            font-size: 18px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            color: #fff;
+        }
+
+        .system-status {
+            display: flex;
+            gap: 20px;
+            font-size: 12px;
+            color: var(--text-dim);
+        }
+
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background-color: var(--accent-green);
+            border-radius: 50%;
+            margin-right: 6px;
+            box-shadow: 0 0 8px var(--accent-green);
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 360px 1fr;
+            gap: 24px;
+        }
+
+        @media(max-width: 900px) {
+            .grid { grid-template-columns: 1fr; }
+        }
+
+        .panel {
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 20px;
+        }
+
+        .panel h2 {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-dim);
+            margin-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 8px;
+        }
+
+        .control-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            color: var(--text-dim);
+            margin-bottom: 6px;
+        }
+
+        select, input[type="text"] {
+            width: 100%;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 10px 12px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            border-radius: 4px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        select:focus, input[type="text"]:focus {
+            border-color: var(--accent-amber);
+        }
+
+        .btn {
+            width: 100%;
+            background: var(--accent-amber);
+            color: #000;
+            border: none;
+            padding: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 800;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: opacity 0.2s, transform 0.1s;
+            margin-top: 8px;
+        }
+
+        .btn:hover { opacity: 0.9; }
+        .btn:active { transform: scale(0.98); }
+
+        .btn-secondary {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            margin-top: 8px;
+        }
+        .btn-secondary:hover { background: var(--bg-input); color: #fff; }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .stat-card {
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            padding: 12px;
+            border-radius: 4px;
+        }
+
+        .stat-val {
+            font-size: 20px;
+            font-weight: 800;
+            color: var(--accent-cyan);
+        }
+
+        .stat-label {
+            font-size: 10px;
+            color: var(--text-dim);
+            text-transform: uppercase;
+        }
+
+        .terminal-container {
+            display: flex;
+            flex-direction: column;
+            height: 600px;
+            background: #05070a;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .terminal-header {
+            background: #10151d;
+            padding: 10px 16px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .terminal-title {
+            font-size: 11px;
+            color: var(--text-dim);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .window-dots {
+            display: flex;
+            gap: 6px;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+        .dot-red { background: #fc8181; }
+        .dot-yellow { background: #f6ad55; }
+        .dot-green { background: #68d391; }
+
+        .terminal-body {
+            flex: 1;
+            padding: 16px;
+            overflow-y: auto;
+            font-size: 12px;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .log-line { margin-bottom: 4px; }
+        .log-cmd { color: var(--accent-cyan); font-weight: 600; }
+        .log-info { color: var(--text-main); }
+        .log-success { color: var(--accent-green); }
+        .log-dim { color: var(--text-dim); }
+
+        .process-table-wrapper {
+            margin-top: 24px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 20px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+            font-size: 12px;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        th {
+            color: var(--text-dim);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 10px;
+            letter-spacing: 1px;
+            background: var(--bg-input);
+        }
+
+        tr:hover td { background: rgba(255,255,255,0.02); }
+
+        .pill {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .pill-R { background: rgba(104, 211, 145, 0.2); color: var(--accent-green); }
+        .pill-S { background: rgba(79, 209, 197, 0.2); color: var(--accent-cyan); }
+        .pill-D { background: rgba(246, 173, 85, 0.2); color: var(--accent-amber); }
+        .pill-Z { background: rgba(252, 129, 129, 0.2); color: var(--accent-red); }
+
+        .status-dot.offline { background: var(--accent-red); box-shadow: 0 0 8px var(--accent-red); }
+        .status-dot.busy { background: var(--accent-amber); box-shadow: 0 0 8px var(--accent-amber); }
+
+        .banner {
+            background: rgba(252, 129, 129, 0.08);
+            border: 1px solid var(--accent-red);
+            color: var(--accent-red);
+            padding: 12px 16px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+        .banner code { color: #fff; }
+
+        .log-error { color: var(--accent-red); }
+
+        .check-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 4px 0 8px;
+            font-size: 11px;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            cursor: pointer;
+        }
+        .check-row input {
+            accent-color: var(--accent-amber);
+            width: 14px;
+            height: 14px;
+            cursor: pointer;
+        }
+        .check-row span { margin: 0; }
+
+        .btn:disabled { opacity: 0.45; cursor: wait; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">
+            <span class="badge">EXP-23 &middot; REAL</span>
+            <h1>Kernel Process Monitor &mdash; Live Module Console</h1>
+        </div>
+        <div class="system-status">
+            <div><span class="status-dot" id="statusDot"></span><span id="kernelInfo">KERNEL: connecting&hellip;</span></div>
+            <div id="modeInfo">BACKEND: checking&hellip;</div>
+        </div>
+    </header>
+
+    <div class="banner" id="banner" style="display: none;"></div>
+
+    <div class="grid">
+        <!-- Controls Panel -->
+        <div class="panel">
+            <h2>Module Parameters</h2>
+            
+            <div class="control-group">
+                <label for="filterState">State Filter (`filter_state`)</label>
+                <select id="filterState">
+                    <option value="-1">All Processes (-1)</option>
+                    <option value="0">Running / Runnable (R) [0]</option>
+                    <option value="1">Sleeping / Interruptible (S) [1]</option>
+                    <option value="2">Disk Sleep / Uninterruptible (D) [2]</option>
+                    <option value="4">Stopped / Traced (T) [4]</option>
+                    <option value="32">Zombie / Defunct (Z) [32]</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label for="filterName">Name Substring (`filter_name`)</label>
+                <input type="text" id="filterName" placeholder="e.g. systemd, bash, kworker">
+            </div>
+
+            <label class="check-row" for="autoRefresh">
+                <input type="checkbox" id="autoRefresh" onchange="toggleAuto()">
+                <span>Auto refresh every 5&nbsp;s</span>
+            </label>
+
+            <button class="btn" id="runBtn" onclick="runScan('filter')">Load module &amp; capture</button>
+            <button class="btn btn-secondary" onclick="runScan('basic')">Run basic module (all processes)</button>
+            <button class="btn btn-secondary" onclick="clearConsole()">Clear console</button>
+
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-val" id="totalCount">&mdash;</div>
+                    <div class="stat-label">Total Tasks</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-val" id="matchCount" style="color: var(--accent-amber);">&mdash;</div>
+                    <div class="stat-label">Matched</div>
+                </div>
+            </div>
+
+            <div id="lastScan" style="margin-top: 12px; font-size: 11px; color: var(--text-dim);">
+                No scans yet.
+            </div>
+        </div>
+
+        <!-- Terminal Output Panel -->
+        <div class="terminal-container">
+            <div class="terminal-header">
+                <div class="terminal-title">
+                    <div class="window-dots">
+                        <div class="dot dot-red"></div>
+                        <div class="dot dot-yellow"></div>
+                        <div class="dot dot-green"></div>
+                    </div>
+                    <span>/dev/kmsg &mdash; real dmesg from WSL2 (PROC_MONITOR)</span>
+                </div>
+                <span id="streamState" style="font-size: 11px; color: var(--accent-amber);">CONNECTING</span>
+            </div>
+            <div class="terminal-body" id="terminalLog"><span class="log-dim">Connecting to the WSL2 kernel backend&hellip;</span></div>
+        </div>
+    </div>
+
+    <!-- Live Process Table simulation -->
+    <div class="process-table-wrapper">
+        <h2 style="margin-bottom: 0;">Task Structure Inspection View (`task_struct`)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>PID</th>
+                    <th>PPID</th>
+                    <th>Command (`comm`)</th>
+                    <th>UID</th>
+                    <th>Priority</th>
+                    <th>Scheduling State</th>
+                    <th>Raw Mask</th>
+                </tr>
+            </thead>
+            <tbody id="procTableBody">
+                <tr>
+                    <td colspan="7" style="text-align: center; color: var(--text-dim); padding: 20px;">
+                        Waiting for the first real kernel scan&hellip;
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+        <script>
+        let autoTimer = null;
+        let scanBusy = false;
+        let lastMode = 'filter';
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
+        }
+
+        function showBanner(html) {
+            const banner = document.getElementById('banner');
+            banner.innerHTML = html;
+            banner.style.display = 'block';
+        }
+
+        function hideBanner() {
+            document.getElementById('banner').style.display = 'none';
+        }
+
+        function setStatus(online, text) {
+            document.getElementById('statusDot').className = 'status-dot' + (online ? '' : ' offline');
+            document.getElementById('kernelInfo').textContent = text;
+        }
+
+        function pillClass(letter) {
+            switch (letter) {
+                case 'R': return 'pill-R';
+                case 'D': return 'pill-D';
+                case 'Z': return 'pill-Z';
+                case 'S': return 'pill-S';
+                default:  return 'pill-D';
+            }
+        }
+
+        function appendLog(html) {
+            const term = document.getElementById('terminalLog');
+            term.innerHTML += html;
+            term.scrollTop = term.scrollHeight;
+        }
+
+        function clearConsole() {
+            document.getElementById('terminalLog').innerHTML =
+                '<span class="log-dim">Console cleared. Run a scan to load the module again.</span>';
+            document.getElementById('lastScan').textContent = 'No scans yet.';
+            document.getElementById('streamState').textContent = 'IDLE';
+            document.getElementById('streamState').style.color = 'var(--text-dim)';
+        }
+
+        async function loadInfo() {
+            try {
+                const response = await fetch('/api/info');
+                const info = await response.json();
+                if (!info.ok) throw new Error(info.error || 'backend unavailable');
+
+                setStatus(true, 'KERNEL: ' + info.kernel);
+                document.getElementById('modeInfo').textContent =
+                    'BACKEND: WSL2 ' + info.distro + (info.isRoot ? ' (root)' : ' (NOT ROOT)');
+
+                const missing = [];
+                if (!info.built.filter) missing.push('proc_monitor.ko');
+                if (!info.built.basic) missing.push('proc_monitor_basic.ko');
+                if (missing.length) {
+                    showBanner(
+                        '<strong>Kernel modules are not built:</strong> ' + escapeHtml(missing.join(', ')) +
+                        '<br>Build them once inside Ubuntu WSL:<br>' +
+                        '<code>wsl -d Ubuntu -u root -- bash -c "cd ' +
+                        escapeHtml(info.projectDirWsl) + ' &amp;&amp; make"</code>'
+                    );
+                } else if (!info.isRoot) {
+                    showBanner('<strong>Backend is not running as root</strong>, so it cannot load modules.');
+                } else {
+                    hideBanner();
+                }
+                return info;
+            } catch (error) {
+                setStatus(false, 'KERNEL: backend offline');
+                document.getElementById('modeInfo').textContent = 'BACKEND: not reachable';
+                showBanner(
+                    '<strong>Backend offline.</strong> Start it from this folder and keep the window open:<br>' +
+                    '<code>node server.js</code><br>' +
+                    'Then reload this page. The backend loads the real module through WSL2 as root.'
+                );
+                return null;
+            }
+        }
+
+        async function runScan(mode) {
+            if (scanBusy) return;
+            scanBusy = true;
+            lastMode = mode;
+
+            const runBtn = document.getElementById('runBtn');
+            const stream = document.getElementById('streamState');
+            const state = document.getElementById('filterState').value;
+            const name = document.getElementById('filterName').value.trim();
+
+            runBtn.disabled = true;
+            stream.textContent = 'LOADING MODULE…';
+            stream.style.color = 'var(--accent-amber)';
+
+            const params = new URLSearchParams({ mode: mode, state: state, name: name });
+            try {
+                const response = await fetch('/api/scan?' + params.toString());
+                const data = await response.json();
+                if (!data.ok) throw new Error(data.error || 'scan failed');
+
+                renderScan(data);
+                document.getElementById('lastScan').textContent =
+                    data.command + '  •  ' + data.duration_ms + ' ms  •  kernel ' + data.kernel +
+                    '  •  unloaded after capture: ' + (data.unloaded === '0' ? 'yes' : 'NO');
+                stream.textContent = 'REAL KERNEL OUTPUT';
+                stream.style.color = 'var(--accent-green)';
+                setStatus(true, 'KERNEL: ' + data.kernel);
+                hideBanner();
+            } catch (error) {
+                appendLog('\n<span class="log-error">ERROR: ' + escapeHtml(error.message) + '</span>\n');
+                document.getElementById('lastScan').textContent = 'Scan failed: ' + error.message;
+                stream.textContent = 'ERROR';
+                stream.style.color = 'var(--accent-red)';
+                showBanner(
+                    '<strong>Scan failed:</strong> ' + escapeHtml(error.message) +
+                    '<br>Check that the module is built, the backend window is still open, and Ubuntu WSL works.'
+                );
+            } finally {
+                scanBusy = false;
+                runBtn.disabled = false;
+            }
+        }
+
+        function renderScan(data) {
+            const term = document.getElementById('terminalLog');
+            term.innerHTML = '';
+            appendLog('<span class="log-cmd">$ sudo ' + escapeHtml(data.command) + '</span>\n');
+
+            const lines = Array.isArray(data.log) ? data.log : [];
+            if (!lines.length) {
+                appendLog('<span class="log-dim">No PROC_MONITOR lines were returned by dmesg.</span>');
+            }
+
+            for (const line of lines) {
+                const match = /^\[\s*([\d.]+)\]\s*(PROC_MONITOR:.*)$/.exec(line);
+                if (!match) {
+                    appendLog('<span class="log-dim">' + escapeHtml(line) + '</span>\n');
+                    continue;
+                }
+                const timestamp = match[1];
+                const message = match[2];
+                let cls = 'log-info';
+                if (/matched|total processes found|summary ->/.test(message)) cls = 'log-success';
+                if (/module unloaded|end of list/.test(message)) cls = 'log-dim';
+                appendLog(
+                    '<span class="log-dim">[ ' + timestamp.padStart(12, ' ') + ']</span> ' +
+                    '<span class="' + cls + '">' + escapeHtml(message) + '</span>\n'
+                );
+            }
+            term.scrollTop = term.scrollHeight;
+
+            document.getElementById('totalCount').textContent = data.total;
+            document.getElementById('matchCount').textContent = data.matched;
+
+            const tbody = document.getElementById('procTableBody');
+            if (!data.rows || !data.rows.length) {
+                tbody.innerHTML =
+                    '<tr><td colspan="7" style="text-align: center; color: var(--text-dim); padding: 20px;">' +
+                    'No processes matched this filter. This is a real result from the running kernel.' +
+                    '</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = data.rows.map(p => {
+                const letterMatch = /\(([A-Za-z?])\)/.exec(p.state);
+                const letter = letterMatch ? letterMatch[1] : '?';
+                const raw = Number(p.raw) >>> 0;
+                return '<tr>' +
+                    '<td><code>' + p.pid + '</code></td>' +
+                    '<td><code>' + p.ppid + '</code></td>' +
+                    '<td><strong>' + escapeHtml(p.name) + '</strong></td>' +
+                    '<td>' + p.uid + '</td>' +
+                    '<td>' + p.prio + '</td>' +
+                    '<td><span class="pill ' + pillClass(letter) + '">' + escapeHtml(p.state) + '</span></td>' +
+                    '<td><code>0x' + raw.toString(16).padStart(2, '0') + '</code></td>' +
+                    '</tr>';
+            }).join('');
+        }
+
+        function toggleAuto() {
+            if (document.getElementById('autoRefresh').checked) {
+                runScan(lastMode);
+                autoTimer = setInterval(() => runScan(lastMode), 5000);
+            } else {
+                clearInterval(autoTimer);
+                autoTimer = null;
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            const info = await loadInfo();
+            if (info && info.ok && info.isRoot && info.built.filter && info.built.basic) {
+                runScan('filter');
+            }
+        });
+    </script>
+</body>
+</html>

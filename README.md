@@ -83,6 +83,28 @@ sudo rmmod proc_monitor
 ```
 (See `run_experiment.sh` for automation).
 
+### Step 3 — Real web dashboard (optional)
+`monitor.html` is an offline visual simulation. For a frontend backed by the
+real module, use `monitor_real.html` with `server.js`: every scan really runs
+`insmod` → `dmesg` → `rmmod` in Ubuntu WSL2, then displays that output.
+
+Requirements: modules already built (`make`) and Node.js on Windows.
+
+```powershell
+# from the project folder in PowerShell
+node server.js
+# then open http://127.0.0.1:8090
+```
+
+Or just double-click `start_frontend.bat`.
+
+* The backend runs `scan.sh` as root via `wsl -d Ubuntu -u root -- bash ...`.
+* The module is unloaded after every capture, so `lsmod` stays clean.
+* Controls: `filter_state`, `filter_name`, basic module, auto-refresh.
+* No mock data: the terminal shows the real `dmesg` lines and the table is
+  built from the real `task_struct` walk.
+* Stop the backend by closing its window or running `stop_frontend.bat`.
+
 ## 4. Viva Questions
 1. **What is `task_struct`?** The process descriptor — holds all info for one process.
 2. **Why `rcu_read_lock()` instead of `tasklist_lock`?** Modern kernels do not export `tasklist_lock` to modules; the task list is RCU-protected, so `rcu_read_lock()` keeps each `task_struct` alive during the `for_each_process()` walk.

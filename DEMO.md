@@ -1,7 +1,7 @@
 # Demo Cheat-Sheet — Experiment 23 (3–5 minutes)
 
-**Setup before examiner arrives:** Ubuntu VM booted, terminal full-screen,
-code folder open, headers already installed, run `sudo -v` once.
+**Setup before examiner arrives:** Ubuntu (VM or WSL2 terminal) open, terminal
+full-screen, code folder open, headers already installed, run `sudo -v` once.
 
 ---
 
@@ -71,6 +71,21 @@ sudo rmmod proc_monitor
 Say: *"State is a bitmask — `TASK_RUNNING` is 0, so running is matched by
 equality, sleeping by `state & 1`. The filter skips non-matching tasks, so
 the output shrinks but total Y stays the same."*
+
+### (Optional, impressive) Show the live web dashboard
+
+In Windows PowerShell, from the project folder:
+
+```powershell
+node server.js
+```
+
+Open <http://127.0.0.1:8090>. Say: *"This page is not a mock-up — each scan
+calls `insmod` through WSL2, reads the real `dmesg` ring buffer, then unloads
+the module. The table and terminal come from live `task_struct` data."*
+
+Change `filter_state` (sleeping, running, zombie) or type a name and click
+**Load module & capture**; the matched count and table change immediately.
 
 ### (Optional, impressive) Create a real zombie / stopped process
 
