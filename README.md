@@ -99,8 +99,18 @@ node server.js
 Or just double-click `start_frontend.bat`.
 
 * The backend runs `scan.sh` as root via `wsl -d Ubuntu -u root -- bash ...`.
-* The module is unloaded after every capture, so `lsmod` stays clean.
-* Controls: `filter_state`, `filter_name`, basic module, auto-refresh.
+  Scans are serialized, and the module is unloaded after every capture, so
+  `lsmod` stays clean.
+* The page is **live by default**: it opens a Server-Sent Events stream
+  (`/api/live`) and the backend performs a fresh real scan every 2 seconds,
+  pushing each result (shown as `LIVE #1`, `LIVE #2`, …). The table and dmesg
+  terminal update without clicking anything.
+* Controls: `filter_state`, `filter_name`, **Live stream** toggle, basic
+  module, CPU-load demo. Changing a filter while live restarts the stream with
+  the new options; uncheck **Live stream** to pause, then use **Apply filters &
+  capture** for a one-shot snapshot (`/api/scan`).
+* API endpoints: `/api/info` (kernel/build status), `/api/scan` (one scan),
+  `/api/live` (SSE stream; optional `interval=1000..10000`, default `2000`).
 * No mock data: the terminal shows the real `dmesg` lines and the table is
   built from the real `task_struct` walk.
 * On an idle system, `filter_state=0` normally matches only `insmod` itself.

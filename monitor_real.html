@@ -294,6 +294,36 @@
         .status-dot.offline { background: var(--accent-red); box-shadow: 0 0 8px var(--accent-red); }
         .status-dot.busy { background: var(--accent-amber); box-shadow: 0 0 8px var(--accent-amber); }
 
+        .live-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            color: var(--accent-green);
+        }
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            box-shadow: 0 0 8px var(--accent-green);
+            animation: live-pulse 1.2s ease-in-out infinite;
+        }
+        .live-indicator.busy { color: var(--accent-amber); }
+        .live-indicator.busy .live-dot { background: var(--accent-amber); box-shadow: 0 0 8px var(--accent-amber); }
+        .live-indicator.paused { color: var(--text-dim); }
+        .live-indicator.paused .live-dot { background: var(--text-dim); box-shadow: none; animation: none; }
+        .live-indicator.snapshot { color: var(--accent-green); }
+        .live-indicator.snapshot .live-dot { background: var(--accent-green); box-shadow: 0 0 8px var(--accent-green); animation: none; }
+        .live-indicator.error { color: var(--accent-red); }
+        .live-indicator.error .live-dot { background: var(--accent-red); box-shadow: 0 0 8px var(--accent-red); animation: none; }
+        @keyframes live-pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.35; transform: scale(0.72); }
+        }
+
         .banner {
             background: rgba(252, 129, 129, 0.08);
             border: 1px solid var(--accent-red);
@@ -352,7 +382,7 @@
             
             <div class="control-group">
                 <label for="filterState">State Filter (`filter_state`)</label>
-                <select id="filterState">
+                <select id="filterState" onchange="restartLiveIfOn()">
                     <option value="-1">All Processes (-1)</option>
                     <option value="0">Running / Runnable (R) [0]</option>
                     <option value="1">Sleeping / Interruptible (S) [1]</option>
@@ -368,21 +398,23 @@
 
             <div class="control-group">
                 <label for="filterName">Name Substring (`filter_name`)</label>
-                <input type="text" id="filterName" placeholder="e.g. systemd, bash, kworker">
+                <input type="text" id="filterName" placeholder="e.g. systemd, bash, kworker"
+                       onchange="restartLiveIfOn()"
+                       onkeydown="if (event.key === 'Enter') restartLiveIfOn()">
             </div>
 
-            <label class="check-row" for="autoRefresh">
-                <input type="checkbox" id="autoRefresh" onchange="toggleAuto()">
-                <span>Auto refresh every 5&nbsp;s</span>
+            <label class="check-row" for="liveStream">
+                <input type="checkbox" id="liveStream" checked onchange="toggleLive()">
+                <span>Live stream (every 2&nbsp;s)</span>
             </label>
 
             <label class="check-row" for="cpuLoad">
-                <input type="checkbox" id="cpuLoad">
+                <input type="checkbox" id="cpuLoad" onchange="restartLiveIfOn()">
                 <span>Add CPU load (Running demo)</span>
             </label>
 
-            <button class="btn" id="runBtn" onclick="runScan('filter')">Load module &amp; capture</button>
-            <button class="btn btn-secondary" onclick="runScan('basic')">Run basic module (all processes)</button>
+            <button class="btn" id="runBtn" onclick="applyNow()">Apply filters &amp; capture</button>
+            <button class="btn btn-secondary" onclick="runBasic()">Run basic module (all processes)</button>
             <button class="btn btn-secondary" onclick="clearConsole()">Clear console</button>
 
             <div class="stats-grid">
@@ -412,13 +444,16 @@
                     </div>
                     <span>/dev/kmsg &mdash; real dmesg from WSL2 (PROC_MONITOR)</span>
                 </div>
-                <span id="streamState" style="font-size: 11px; color: var(--accent-amber);">CONNECTING</span>
+                <span class="live-indicator busy" id="streamState">
+                    <span class="live-dot" id="streamDot"></span>
+                    <span id="streamText">CONNECTING</span>
+                </span>
             </div>
             <div class="terminal-body" id="terminalLog"><span class="log-dim">Connecting to the WSL2 kernel backend&hellip;</span></div>
         </div>
     </div>
 
-    <!-- Live Process Table simulation -->
+    <!-- Live Process Table -->
     <div class="process-table-wrapper">
         <h2 style="margin-bottom: 0;">Task Structure Inspection View (`task_struct`)</h2>
         <table>
@@ -444,9 +479,9 @@
     </div>
 
         <script>
-        let autoTimer = null;
+        let eventSource = null;
         let scanBusy = false;
-        let lastMode = 'filter';
+        let liveCount = 0;
 
         function escapeHtml(value) {
             return String(value).replace(/[&<>"']/g, c => ({
@@ -469,6 +504,43 @@
             document.getElementById('kernelInfo').textContent = text;
         }
 
+        function setStreamState(state, text) {
+            document.getElementById('streamState').className =
+                'live-indicator' + (state === 'live' ? '' : ' ' + state);
+            document.getElementById('streamText').textContent = text;
+        }
+
+        function currentScanParams(mode) {
+            return new URLSearchParams({
+                mode: mode || 'filter',
+                state: document.getElementById('filterState').value,
+                name: document.getElementById('filterName').value.trim(),
+                load: document.getElementById('cpuLoad').checked ? '3' : '0'
+            });
+        }
+
+        function formatScanInfo(data, prefix) {
+            let info = (prefix ? prefix + '  •  ' : '') +
+                data.command + '  •  ' + data.duration_ms + ' ms  •  kernel ' + data.kernel +
+                '  •  unloaded after capture: ' + (data.unloaded === '0' ? 'yes' : 'NO');
+            if (data.load) info += '  •  CPU load: ' + data.load + ' × yes (stopped)';
+            if (data.mode === 'filter' && Number(data.state) === 0 && data.matched <= 1 &&
+                !data.load && !data.name) {
+                info += '  •  TIP: tick "Add CPU load" to see several Running tasks.';
+            }
+            return info;
+        }
+
+        function showScanError(message) {
+            document.getElementById('terminalLog').innerHTML =
+                '<span class="log-error">ERROR: ' + escapeHtml(message) + '</span>';
+            document.getElementById('lastScan').textContent = 'Live scan failed: ' + message;
+            showBanner(
+                '<strong>Scan failed:</strong> ' + escapeHtml(message) +
+                '<br>Check that the module is built, the backend is running, and Ubuntu WSL works.'
+            );
+        }
+
         function pillClass(letter) {
             switch (letter) {
                 case 'R': return 'pill-R';
@@ -487,10 +559,9 @@
 
         function clearConsole() {
             document.getElementById('terminalLog').innerHTML =
-                '<span class="log-dim">Console cleared. Run a scan to load the module again.</span>';
-            document.getElementById('lastScan').textContent = 'No scans yet.';
-            document.getElementById('streamState').textContent = 'IDLE';
-            document.getElementById('streamState').style.color = 'var(--text-dim)';
+                '<span class="log-dim">Console cleared.' +
+                (eventSource ? ' Next live scan will fill it again.' : '') + '</span>';
+            document.getElementById('lastScan').textContent = 'Console cleared.';
         }
 
         async function loadInfo() {
@@ -534,42 +605,28 @@
         async function runScan(mode) {
             if (scanBusy) return;
             scanBusy = true;
-            lastMode = mode;
 
             const runBtn = document.getElementById('runBtn');
-            const stream = document.getElementById('streamState');
-            const state = document.getElementById('filterState').value;
-            const name = document.getElementById('filterName').value.trim();
-            const load = document.getElementById('cpuLoad').checked ? 3 : 0;
-
             runBtn.disabled = true;
-            stream.textContent = 'LOADING MODULE…';
-            stream.style.color = 'var(--accent-amber)';
+            setStreamState('busy', 'CAPTURING…');
 
-            const params = new URLSearchParams({ mode: mode, state: state, name: name, load: String(load) });
+            const params = currentScanParams(mode);
             try {
                 const response = await fetch('/api/scan?' + params.toString());
                 const data = await response.json();
                 if (!data.ok) throw new Error(data.error || 'scan failed');
 
                 renderScan(data);
-                let scanInfo =
-                    data.command + '  •  ' + data.duration_ms + ' ms  •  kernel ' + data.kernel +
-                    '  •  unloaded after capture: ' + (data.unloaded === '0' ? 'yes' : 'NO');
-                if (data.load) scanInfo += '  •  CPU load: ' + data.load + ' × yes (stopped)';
-                if (mode === 'filter' && Number(data.state) === 0 && data.matched <= 1 && !data.load) {
-                    scanInfo += '  •  TIP: tick "Add CPU load" to see several Running tasks.';
-                }
-                document.getElementById('lastScan').textContent = scanInfo;
-                stream.textContent = 'REAL KERNEL OUTPUT';
-                stream.style.color = 'var(--accent-green)';
+                const clock = new Date().toLocaleTimeString();
+                const prefix = mode === 'basic' ? 'BASIC MODULE @ ' + clock : 'SNAPSHOT @ ' + clock;
+                document.getElementById('lastScan').textContent = formatScanInfo(data, prefix);
+                setStreamState('snapshot', mode === 'basic' ? 'BASIC OUTPUT' : 'SNAPSHOT');
                 setStatus(true, 'KERNEL: ' + data.kernel);
                 hideBanner();
             } catch (error) {
                 appendLog('\n<span class="log-error">ERROR: ' + escapeHtml(error.message) + '</span>\n');
                 document.getElementById('lastScan').textContent = 'Scan failed: ' + error.message;
-                stream.textContent = 'ERROR';
-                stream.style.color = 'var(--accent-red)';
+                setStreamState('error', 'ERROR');
                 showBanner(
                     '<strong>Scan failed:</strong> ' + escapeHtml(error.message) +
                     '<br>Check that the module is built, the backend window is still open, and Ubuntu WSL works.'
@@ -640,20 +697,103 @@
             }).join('');
         }
 
-        function toggleAuto() {
-            if (document.getElementById('autoRefresh').checked) {
-                runScan(lastMode);
-                autoTimer = setInterval(() => runScan(lastMode), 5000);
-            } else {
-                clearInterval(autoTimer);
-                autoTimer = null;
+        function stopLive() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
             }
+        }
+
+        function startLive() {
+            stopLive();
+            liveCount = 0;
+
+            const params = currentScanParams('filter');
+            params.set('interval', '2000');
+
+            const source = new EventSource('/api/live?' + params.toString());
+            eventSource = source;
+            setStreamState('live', 'LIVE');
+            document.getElementById('lastScan').textContent = 'Opening live stream…';
+
+            source.addEventListener('scan', event => {
+                if (eventSource !== source) return;
+                let data;
+                try {
+                    data = JSON.parse(event.data);
+                } catch (error) {
+                    return;
+                }
+                if (!data.ok) {
+                    setStreamState('error', 'LIVE ERROR');
+                    showScanError(data.error || 'live scan failed');
+                    return;
+                }
+                liveCount++;
+                renderScan(data);
+                const clock = new Date().toLocaleTimeString();
+                document.getElementById('lastScan').textContent =
+                    formatScanInfo(data, 'LIVE #' + liveCount + ' @ ' + clock);
+                setStreamState('live', 'LIVE');
+                setStatus(true, 'KERNEL: ' + data.kernel);
+                hideBanner();
+            });
+
+            source.addEventListener('scanerror', event => {
+                if (eventSource !== source) return;
+                let message = 'live scan failed';
+                try {
+                    message = JSON.parse(event.data).error || message;
+                } catch (error) { /* keep default */ }
+                setStreamState('error', 'LIVE ERROR');
+                showScanError(message);
+            });
+
+            source.onerror = () => {
+                if (eventSource !== source) return;
+                setStreamState('busy', 'RECONNECTING…');
+            };
+        }
+
+        function toggleLive() {
+            if (document.getElementById('liveStream').checked) {
+                startLive();
+            } else {
+                stopLive();
+                setStreamState('paused', 'LIVE PAUSED');
+                document.getElementById('lastScan').textContent =
+                    'Live stream paused. Click "Apply filters & capture" for a one-shot snapshot.';
+            }
+        }
+
+        function restartLiveIfOn() {
+            if (document.getElementById('liveStream').checked) startLive();
+        }
+
+        function applyNow() {
+            if (document.getElementById('liveStream').checked) {
+                startLive();
+            } else {
+                runScan('filter');
+            }
+        }
+
+        function runBasic() {
+            if (eventSource) {
+                document.getElementById('liveStream').checked = false;
+                stopLive();
+            }
+            runScan('basic');
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
             const info = await loadInfo();
             if (info && info.ok && info.isRoot && info.built.filter && info.built.basic) {
-                runScan('filter');
+                if (document.getElementById('liveStream').checked) {
+                    startLive();
+                } else {
+                    runScan('filter');
+                }
             }
         });
     </script>

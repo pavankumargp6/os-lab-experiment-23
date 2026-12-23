@@ -80,12 +80,17 @@ In Windows PowerShell, from the project folder:
 node server.js
 ```
 
-Open <http://127.0.0.1:8090>. Say: *"This page is not a mock-up — each scan
+Open <http://127.0.0.1:8090>. The page starts in **live** mode: a real scan
+runs every 2 seconds (`LIVE #1`, `LIVE #2`, …) and the table plus dmesg
+terminal update on their own. Say: *"This page is not a mock-up — each tick
 calls `insmod` through WSL2, reads the real `dmesg` ring buffer, then unloads
 the module. The table and terminal come from live `task_struct` data."*
 
-Change `filter_state` (sleeping, running, zombie) or type a name and click
-**Load module & capture**; the matched count and table change immediately.
+Change `filter_state` (sleeping, running, zombie) or type a name; the live
+stream restarts with the new filter and the matched count/table change
+immediately. Uncheck **Live stream** to pause, then click **Apply filters &
+capture** for a one-shot snapshot. Click **Run basic module** to load
+`proc_monitor_basic.ko` once (all processes).
 
 Say: *"On a mostly idle machine, `state == 0` (Running) matches mainly the
 `insmod` process itself. Tick **Add CPU load** to start three temporary `yes`

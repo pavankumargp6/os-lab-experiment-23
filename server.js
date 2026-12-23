@@ -2,11 +2,13 @@
 /*
  * server.js -- local web frontend for the REAL PROC_MONITOR kernel module.
  *
- * It serves monitor_real.html and exposes two API endpoints:
+ * It serves monitor_real.html and exposes three API endpoints:
  *   GET /api/info  -> kernel version, module build status, root check
  *   GET /api/scan  -> one real insmod -> dmesg -> rmmod cycle inside WSL2
  *                     (optional &load=1..8 spawns temporary `yes` CPU loaders,
  *                      so filter_state=0 shows several real Running tasks)
+ *   GET /api/live  -> Server-Sent Events stream repeating the real scan
+ *                     (interval ms, default 2000) for the live dashboard
  *
  * No mock data: every scan runs scan.sh as root in Ubuntu WSL, loads the
  * actual .ko into the running WSL2 kernel, reads the real dmesg output, and
@@ -308,37 +310,106 @@ function serveFile(response, name) {
     });
 }
 
-async function handleScan(url, response) {
+function parseScanOptions(url) {
     const mode = url.searchParams.get('mode') === 'basic' ? 'basic' : 'filter';
     const stateRaw = url.searchParams.get('state') || '-1';
 
     if (!/^-?\d{1,3}$/.test(stateRaw)) {
-        return sendJson(response, { ok: false, error: 'invalid filter_state' }, 400);
+        return { error: 'invalid filter_state' };
     }
     const state = Number(stateRaw);
     if (state < -1 || state > 255) {
-        return sendJson(response, { ok: false, error: 'filter_state must be between -1 and 255' }, 400);
+        return { error: 'filter_state must be between -1 and 255' };
     }
 
     const name = (url.searchParams.get('name') || '').trim();
     if (name.length > 32) {
-        return sendJson(response, { ok: false, error: 'filter_name is too long (max 32 characters)' }, 400);
+        return { error: 'filter_name is too long (max 32 characters)' };
     }
     if (/[^\x20-\x7E]/.test(name)) {
-        return sendJson(response, { ok: false, error: 'filter_name must be printable ASCII' }, 400);
+        return { error: 'filter_name must be printable ASCII' };
     }
 
     const loadRaw = url.searchParams.get('load') || '0';
     if (!/^\d{1,2}$/.test(loadRaw)) {
-        return sendJson(response, { ok: false, error: 'invalid load value' }, 400);
+        return { error: 'invalid load value' };
     }
     const load = Number(loadRaw);
     if (load > 8) {
-        return sendJson(response, { ok: false, error: 'load must be between 0 and 8' }, 400);
+        return { error: 'load must be between 0 and 8' };
     }
 
-    const result = await queueScan({ mode: mode, state: state, name: name, load: load });
+    return { options: { mode: mode, state: state, name: name, load: load } };
+}
+
+async function handleScan(url, response) {
+    const parsed = parseScanOptions(url);
+    if (parsed.error) {
+        return sendJson(response, { ok: false, error: parsed.error }, 400);
+    }
+    const result = await queueScan(parsed.options);
     sendJson(response, result, result.ok ? 200 : 500);
+}
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function writeSse(response, event, payload) {
+    if (response.writableEnded || response.destroyed) return false;
+    response.write('event: ' + event + '\n');
+    response.write('data: ' + JSON.stringify(payload) + '\n\n');
+    return true;
+}
+
+/* Server-Sent Events: repeat the real scan and push every result. */
+async function handleLive(url, request, response) {
+    const parsed = parseScanOptions(url);
+    if (parsed.error) {
+        return sendJson(response, { ok: false, error: parsed.error }, 400);
+    }
+
+    const intervalRaw = url.searchParams.get('interval') || '2000';
+    if (!/^\d{1,5}$/.test(intervalRaw)) {
+        return sendJson(response, { ok: false, error: 'invalid interval' }, 400);
+    }
+    const interval = Math.min(10000, Math.max(1000, Number(intervalRaw)));
+
+    response.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no',
+        'Access-Control-Allow-Origin': '*'
+    });
+    response.write('retry: 2000\n\n');
+
+    let closed = false;
+    const stop = () => { closed = true; };
+    request.on('aborted', stop);
+    response.on('close', stop);
+    response.on('error', stop);
+
+    let count = 0;
+    while (!closed && !response.writableEnded && !response.destroyed) {
+        const started = Date.now();
+        const result = await queueScan(parsed.options);
+        if (closed || response.writableEnded || response.destroyed) break;
+
+        count++;
+        const live = { count: count, interval_ms: interval };
+        const sent = result.ok
+            ? writeSse(response, 'scan', Object.assign({}, result, { live: live }))
+            : writeSse(response, 'scanerror', { ok: false, error: result.error, live: live });
+        if (!sent) break;
+
+        const remaining = interval - (Date.now() - started);
+        await sleep(remaining > 0 ? remaining : 50);
+    }
+
+    if (!response.writableEnded && !response.destroyed) {
+        try { response.end(); } catch (error) { /* client already gone */ }
+    }
 }
 
 const server = http.createServer(async (request, response) => {
@@ -356,6 +427,9 @@ const server = http.createServer(async (request, response) => {
         if (pathname === '/api/scan') {
             return await handleScan(url, response);
         }
+        if (pathname === '/api/live') {
+            return await handleLive(url, request, response);
+        }
         if (pathname === '/' || pathname === '/monitor_real.html') {
             return serveFile(response, 'monitor_real.html');
         }
@@ -368,6 +442,12 @@ const server = http.createServer(async (request, response) => {
         }
         sendText(response, 404, 'Not found');
     } catch (error) {
+        if (response.headersSent) {
+            if (!response.writableEnded) {
+                try { response.end(); } catch (closeError) { /* ignore */ }
+            }
+            return;
+        }
         sendJson(response, { ok: false, error: error.message }, 500);
     }
 });
